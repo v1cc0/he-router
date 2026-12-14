@@ -10,7 +10,7 @@ use he_router::{
 use serde_json::json;
 
 #[derive(Debug, Parser)]
-#[command(name = "he-router")]
+#[command(name = "he-router", version)]
 #[command(about = "HE routed IPv6 source binding helper")]
 struct Cli {
     #[arg(short, long, default_value = "config.toml")]
