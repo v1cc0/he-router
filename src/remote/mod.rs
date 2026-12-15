@@ -2,7 +2,6 @@ use std::fs;
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::Once;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
@@ -28,7 +27,6 @@ pub use server::{RemoteServerOptions, run_server};
 
 pub const ALPN_HE_ROUTER: &[u8] = b"he-router/1";
 pub const MAX_PROXY_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
-static INSTALL_RUSTLS_PROVIDER: Once = Once::new();
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HeaderPair {
@@ -358,7 +356,6 @@ pub fn build_server_config(
     key_path: &Path,
     quic: &QuicConfig,
 ) -> Result<quinn::ServerConfig> {
-    ensure_rustls_provider_installed();
     let key_raw = fs::read(key_path)?;
     let key = if key_path.extension().is_some_and(|ext| ext == "der") {
         PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_raw))
@@ -377,7 +374,10 @@ pub fn build_server_config(
             .map_err(|err| HeRouterError::Protocol(format!("invalid certificate: {err}")))?
     };
 
-    let mut server_crypto = rustls::ServerConfig::builder()
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let mut server_crypto = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|err| map_async_error("failed configuring QUIC TLS versions", err))?
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .map_err(|err| {
@@ -397,7 +397,6 @@ pub fn build_server_config(
 }
 
 pub fn build_client_config(client: &RemoteClientConfig) -> Result<quinn::ClientConfig> {
-    ensure_rustls_provider_installed();
     let mut roots = rustls::RootCertStore::empty();
     let cert_raw = fs::read(&client.ca_cert_path)?;
     if client
@@ -418,7 +417,10 @@ pub fn build_client_config(client: &RemoteClientConfig) -> Result<quinn::ClientC
         }
     }
 
-    let mut client_crypto = rustls::ClientConfig::builder()
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let mut client_crypto = rustls::ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|err| map_async_error("failed configuring QUIC TLS versions", err))?
         .with_root_certificates(roots)
         .with_no_client_auth();
     client_crypto.alpn_protocols = vec![ALPN_HE_ROUTER.to_vec()];
@@ -471,12 +473,6 @@ where
         .await
         .map_err(|err| map_async_error("failed reading envelope payload", err))?;
     Ok(serde_json::from_slice(&payload)?)
-}
-
-fn ensure_rustls_provider_installed() {
-    INSTALL_RUSTLS_PROVIDER.call_once(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    });
 }
 
 pub fn build_server_router(config_path: &Path) -> Result<HeRouter> {
