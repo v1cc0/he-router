@@ -1,9 +1,20 @@
-config.toml
 /docs
 /target
-PROGRESS.md
-PROGRESS.md.lastround
-INCIDENTS.md
+
+# packages
+node_modules/
+
+# local dev config
+.dev.vars
+.env
+.env.local
+config.toml
+.cargo-remote.toml
+
+# agent files
 AGENTS.md
 GEMINI.md
 CLAUDE.md
+PROGRESS.md
+PROGRESS.md.lastround
+INCIDENTS.md
